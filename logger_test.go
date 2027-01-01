@@ -20,8 +20,15 @@ func TestNewLoggerPlain(t *testing.T) {
 		NewLoggerPlain().Error("plain message")
 	})
 
-	if !strings.Contains(out, "plain message") {
-		t.Fatalf("expected log output, got %q", out)
+	fields := decodeLogLine(t, out)
+	if fields["msg"] != "plain message" || fields["level"] != "ERROR" {
+		t.Fatalf("expected JSON log record, got %q", out)
+	}
+	if _, ok := fields["time"]; ok {
+		t.Fatalf("expected no timestamp, got %q", out)
+	}
+	if _, ok := fields["source"]; ok {
+		t.Fatalf("expected no source on plain logger, got %q", out)
 	}
 	if checker.count() != 0 {
 		t.Fatalf("expected no healthchecks from plain logger, got %d", checker.count())
@@ -37,11 +44,15 @@ func TestNewLogger(t *testing.T) {
 		NewLogger(t.Context()).Error("logger message")
 	})
 
-	if !strings.Contains(out, "logger message") {
-		t.Fatalf("expected log output, got %q", out)
+	fields := decodeLogLine(t, out)
+	if fields["msg"] != "logger message" || fields["level"] != "ERROR" {
+		t.Fatalf("expected JSON log record, got %q", out)
 	}
-	if !strings.Contains(out, "source=") {
+	if _, ok := fields["source"]; !ok {
 		t.Fatalf("expected caller metadata, got %q", out)
+	}
+	if _, ok := fields["time"]; ok {
+		t.Fatalf("expected no timestamp, got %q", out)
 	}
 	if checker.count() != 1 {
 		t.Fatalf("expected 1 healthcheck fail, got %d", checker.count())
@@ -187,6 +198,19 @@ func TestLog(t *testing.T) {
 	if !fresh.Enabled(t.Context(), slog.LevelInfo) {
 		t.Fatal("expected an enabled fresh logger")
 	}
+}
+
+func decodeLogLine(t *testing.T, out string) map[string]any {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected one log line, got %q", out)
+	}
+	fields := map[string]any{}
+	if err := json.Unmarshal([]byte(lines[0]), &fields); err != nil {
+		t.Fatalf("expected JSON log line, got %q: %v", out, err)
+	}
+	return fields
 }
 
 func TestNewLoggerHonorsLevel(t *testing.T) {
